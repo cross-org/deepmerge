@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { assertEquals } from "@std/assert";
 import { test } from "@cross/test";
 import { deepMerge, type DeepMergeOptions } from "./deepmerge.ts";
@@ -166,4 +167,111 @@ test("circular reference - A references B references A", () => {
     assertEquals((merged.ref as Record<string, unknown>).id, "b");
     assertEquals((merged.ref as Record<string, unknown>).y, 2);
     assertEquals((merged.ref as Record<string, unknown>).ref, merged);
+});
+
+test("prototype pollution - __proto__ key is ignored", () => {
+    const malicious = JSON.parse('{"__proto__":{"pollutedDeepProto":true},"safe":1}');
+    const merged = deepMerge({}, malicious);
+    assertEquals(({} as Record<string, unknown>).pollutedDeepProto, undefined);
+    assertEquals(Object.hasOwn(merged, "__proto__"), false);
+    assertEquals(merged.safe, 1);
+});
+
+test("prototype pollution - constructor.prototype key is ignored", () => {
+    const malicious = JSON.parse('{"constructor":{"prototype":{"pollutedDeepCtor":true}}}');
+    deepMerge({}, malicious);
+    deepMerge.withOptions({ arrayMergeStrategy: "unique" }, {}, malicious);
+    assertEquals(({} as Record<string, unknown>).pollutedDeepCtor, undefined);
+});
+
+test("RegExp values are kept as-is", () => {
+    const regex = /abc/gi;
+    const merged = deepMerge({ regex: /old/ }, { regex });
+    assertEquals(merged.regex, regex);
+});
+
+test("nested class instances are still merged key by key into a plain copy (1.x behavior)", () => {
+    class Point {
+        constructor(public x: number, public y: number) {}
+    }
+    const point = new Point(1, 2);
+    const merged = deepMerge<Record<string, unknown>>({ point: { z: 3 } }, { point });
+    assertEquals(merged.point, { x: 1, y: 2, z: 3 });
+    assertEquals(merged.point instanceof Point, false);
+});
+
+test("plain object replaces a non-plain target value instead of mutating it", () => {
+    const date = new Date(0);
+    const merged = deepMerge<Record<string, unknown>>({ a: date }, { a: { b: 1 } });
+    assertEquals(merged.a, { b: 1 });
+    assertEquals(Object.keys(date).length, 0);
+});
+
+test("null-prototype objects are merged", () => {
+    const source = Object.assign(Object.create(null), { a: { b: 1 } });
+    const merged = deepMerge.withOptions<Record<string, unknown>>(
+        { customMergeFunctions: { Date: (_t, s) => s } },
+        { a: { c: 2 } },
+        source,
+    );
+    assertEquals(merged.a, { b: 1, c: 2 });
+});
+
+test("Array Replace returns a copy, not the source array", () => {
+    const source = [1, 2];
+    const merged = deepMerge.withOptions({ arrayMergeStrategy: "replace" }, { arr: [0] }, { arr: source });
+    assertEquals(merged.arr, [1, 2]);
+    assertEquals(merged.arr === source, false);
+    merged.arr.push(3);
+    assertEquals(source, [1, 2]);
+});
+
+test("class instance as a top-level source is merged, not returned as the result", () => {
+    class Cfg {
+        a = 1;
+    }
+    const merged = deepMerge<object>({ x: 1 }, new Cfg(), { y: 2 });
+    assertEquals(merged, { x: 1, a: 1, y: 2 });
+    assertEquals(merged instanceof Cfg, false);
+});
+
+test("data keys named constructor and prototype are kept", () => {
+    const merged = deepMerge<Record<string, unknown>>(
+        { schema: { prototype: "v1" } },
+        { prototype: "v1", constructor: "Foo", name: "x", schema: { constructor: { name: "Bar" } } },
+    );
+    assertEquals(merged.prototype, "v1");
+    assertEquals(merged.constructor as unknown, "Foo");
+    assertEquals(merged.name, "x");
+    assertEquals(merged.schema, { prototype: "v1", constructor: { name: "Bar" } });
+    assertEquals(({} as Record<string, unknown>).name, undefined);
+});
+
+test("plain objects from another realm are deep-merged and copied", () => {
+    const foreign = runInNewContext("({ y: 2, nested: { z: 3 } })");
+    const merged = deepMerge<Record<string, Record<string, unknown>>>({ a: { x: 1 } }, { a: foreign });
+    assertEquals(merged.a, { x: 1, y: 2, nested: { z: 3 } });
+    assertEquals(merged.a === foreign, false);
+    assertEquals(merged.a.nested === foreign.nested, false);
+});
+
+test("customMergeFunctions skip falsy values and ignore a spoofed constructor key", () => {
+    const calls: unknown[] = [];
+    const merged = deepMerge.withOptions<Record<string, unknown>>(
+        {
+            customMergeFunctions: {
+                Number: (t, s) => {
+                    calls.push(s);
+                    return (t ?? 0) + s;
+                },
+                Date: (_t, s) => s.getTime(),
+            },
+        },
+        { n: 1, zero: 5 },
+        { n: 2, zero: 0, empty: "", no: false, d: { constructor: { name: "Date" } } },
+    );
+    assertEquals(calls, [1, 5, 2]);
+    assertEquals(merged.n, 3);
+    assertEquals(merged.zero, 0);
+    assertEquals(merged.d, { constructor: { name: "Date" } });
 });

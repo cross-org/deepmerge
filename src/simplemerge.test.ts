@@ -48,3 +48,32 @@ test("Basic simpleMerge scenario with undefined", () => {
 
     assertEquals(Array.from(mergedObj.arr), [3, 4, 5]);
 });
+
+test("simpleMerge keeps Dates and other non-plain objects", () => {
+    const date = new Date(0);
+    const regex = /abc/;
+    const merged = simpleMerge<Record<string, unknown>>({ a: 1 }, { d: date, r: regex });
+    assertEquals(merged.d, date);
+    assertEquals(merged.d instanceof Date, true);
+    assertEquals(merged.r, regex);
+});
+
+test("simpleMerge prototype pollution - __proto__ and constructor.prototype are ignored", () => {
+    simpleMerge({}, JSON.parse('{"__proto__":{"pollutedSimpleProto":true}}'));
+    simpleMerge({}, JSON.parse('{"constructor":{"prototype":{"pollutedSimpleCtor":true}}}'));
+    const empty = {} as Record<string, unknown>;
+    assertEquals(empty.pollutedSimpleProto, undefined);
+    assertEquals(empty.pollutedSimpleCtor, undefined);
+});
+
+test("simpleMerge merges a class instance source and keeps constructor/prototype data keys", () => {
+    class Cfg {
+        a = 1;
+    }
+    const merged = simpleMerge<object>({ x: 1 }, new Cfg(), {
+        y: 2,
+        prototype: "p",
+        constructor: "c",
+    });
+    assertEquals(merged, { x: 1, a: 1, y: 2, prototype: "p", constructor: "c" });
+});
