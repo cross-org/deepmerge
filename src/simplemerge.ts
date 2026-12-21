@@ -1,17 +1,20 @@
 // deno-lint-ignore-file no-explicit-any
 
 /**
- * Checks whether a value is an object whose keys should be merged recursively. Plain objects
- * and class instances are; arrays, Maps, Sets, Dates and RegExps are not and are handled as values.
+ * Checks whether a value is a plain object: created by an object literal, `new Object()`
+ * or `Object.create(null)`, including plain objects from another realm (iframe, `vm` context).
+ * Class instances, Dates, RegExps, Maps, Sets and arrays are not.
  *
  * @param {*} item - An item to evaluate.
- * @returns {boolean} True if the item's keys should be merged, false otherwise.
+ * @returns {boolean} True if the item is a plain object, false otherwise.
  */
 function isObject(item: unknown): boolean {
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    if (typeof item !== "object" || item === null) {
         return false;
     }
-    return !(item instanceof Map || item instanceof Set || item instanceof Date || item instanceof RegExp);
+    const proto = Object.getPrototypeOf(item);
+    // Object.prototype (of any realm) is the only standard prototype whose own prototype is null.
+    return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
 /**
@@ -29,8 +32,7 @@ function isMergeableSource(item: unknown): item is object {
 /**
  * Key that must never be merged, as writing it can replace the result's prototype or
  * modify Object.prototype (prototype pollution). `constructor` and `prototype` are safe to
- * keep as data: nested targets are always objects created by the merge itself, so they cannot reach a real
- * prototype.
+ * keep as data: nested targets are always plain objects, so they cannot reach a real prototype.
  */
 const UNSAFE_KEY = "__proto__";
 
@@ -73,7 +75,7 @@ function simpleMergeCore<T>(current: T, visited: WeakMap<object, any>, ...source
 
         visited.set(source as object, current as any);
 
-        for (const key in source) {
+        for (const key of Object.keys(source as object) as Array<keyof T & string>) {
             if (key === UNSAFE_KEY) continue;
             const sourceValue = source[key];
 

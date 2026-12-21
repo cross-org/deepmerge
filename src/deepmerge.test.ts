@@ -184,20 +184,16 @@ test("prototype pollution - constructor.prototype key is ignored", () => {
     assertEquals(({} as Record<string, unknown>).pollutedDeepCtor, undefined);
 });
 
-test("RegExp values are kept as-is", () => {
-    const regex = /abc/gi;
-    const merged = deepMerge({ regex: /old/ }, { regex });
-    assertEquals(merged.regex, regex);
-});
-
-test("nested class instances are still merged key by key into a plain copy (1.x behavior)", () => {
+test("non-plain objects are kept as-is", () => {
     class Point {
         constructor(public x: number, public y: number) {}
     }
+    const regex = /abc/gi;
     const point = new Point(1, 2);
-    const merged = deepMerge<Record<string, unknown>>({ point: { z: 3 } }, { point });
-    assertEquals(merged.point, { x: 1, y: 2, z: 3 });
-    assertEquals(merged.point instanceof Point, false);
+    const merged = deepMerge({ regex: /old/ }, { regex, point });
+    assertEquals(merged.regex, regex);
+    assertEquals(merged.point instanceof Point, true);
+    assertEquals(merged.point, point);
 });
 
 test("plain object replaces a non-plain target value instead of mutating it", () => {
@@ -322,6 +318,8 @@ test("Object.prototype members are never used as custom merge functions", () => 
             v = 1;
         },
     }).toString;
-    const merged = deepMerge.withOptions<Record<string, unknown>>({ customMergeFunctions: {} }, { a: new Named() });
-    assertEquals(merged.a, { v: 1 });
+    const instance = new Named();
+    const merged = deepMerge.withOptions<Record<string, unknown>>({ customMergeFunctions: {} }, { a: instance });
+    // In 2.0 class instances are values: kept as-is, not passed to Object.prototype.toString.
+    assertEquals(merged.a === instance, true);
 });

@@ -35,6 +35,21 @@ Part of the @cross suite - check out our growing collection of cross-runtime too
 - **Supply custom merging functions:** Allows specifying custom merge functions for handling specific types or
   structures during the merge process.
 
+## Changes in 2.0
+
+Version 2.0 merges only plain objects recursively. This is a breaking change from 1.x:
+
+- **Class instances are values.** A nested class instance (or any object that is not a plain object, Array, Map, Set or
+  Date) is now kept as-is and shared by reference, instead of being copied key by key into a plain object. It replaces
+  the value at that key rather than being merged into it. Class instances passed as a top-level source still have their
+  own keys merged into the result.
+- **Only own keys are merged.** Inherited enumerable properties of a source are no longer copied.
+- Plain objects are objects created by an object literal, `new Object()` or `Object.create(null)`, including plain
+  objects from another realm (iframe, `vm` context).
+
+The security and bug fixes from 1.1 (prototype pollution protection, keeping Dates and RegExps intact, copying arrays
+with the `replace` strategy) are included.
+
 ## Installation
 
 ```bash
