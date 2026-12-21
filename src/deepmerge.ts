@@ -222,15 +222,16 @@ function deepMergeCore<T>(
             const constructorName: string | undefined = sourceValue
                 ? Object.getPrototypeOf(sourceValue)?.constructor?.name
                 : undefined;
+            const customMergeFunction = constructorName && options.customMergeFunctions &&
+                    Object.hasOwn(options.customMergeFunctions, constructorName)
+                ? options.customMergeFunctions[constructorName]
+                : undefined;
+            // Only the result's own value is the merge target. Inherited members such as `constructor` or
+            // `toString` are not, so keys with those names merge like any other key instead of crashing.
+            const targetValue = Object.hasOwn(current as object, key) ? (current as MergeableObject)[key] : undefined;
 
-            if (
-                constructorName && options.customMergeFunctions &&
-                Object.hasOwn(options.customMergeFunctions, constructorName)
-            ) {
-                (current as MergeableObject)[key] = options.customMergeFunctions[constructorName](
-                    (current as MergeableObject)[key],
-                    sourceValue,
-                );
+            if (typeof customMergeFunction === "function") {
+                (current as MergeableObject)[key] = customMergeFunction(targetValue, sourceValue);
             } else if (sourceValue instanceof Map) {
                 switch (options.mapMergeStrategy) {
                     case "replace":
@@ -239,7 +240,7 @@ function deepMergeCore<T>(
                     case "combine":
                     default:
                         (current as MergeableObject)[key] = new Map([
-                            ...((current as MergeableObject)[key] as MergeableMap) || [],
+                            ...(targetValue as MergeableMap) || [],
                             ...(sourceValue as MergeableMap),
                         ]);
                 }
@@ -251,7 +252,7 @@ function deepMergeCore<T>(
                     case "combine":
                     default:
                         (current as MergeableObject)[key] = new Set([
-                            ...((current as MergeableObject)[key] as MergeableSet) || [],
+                            ...(targetValue as MergeableSet) || [],
                             ...(sourceValue as MergeableSet),
                         ]);
                 }
@@ -260,7 +261,7 @@ function deepMergeCore<T>(
                     case "unique":
                         (current as MergeableObject)[key] = Array.from(
                             new Set([
-                                ...((current as MergeableObject)[key] as MergeableArray) || [],
+                                ...(targetValue as MergeableArray) || [],
                                 ...(sourceValue as MergeableArray),
                             ]),
                         );
@@ -271,26 +272,26 @@ function deepMergeCore<T>(
                     case "combine":
                     default:
                         (current as MergeableObject)[key] = [
-                            ...((current as MergeableObject)[key] as MergeableArray) || [],
+                            ...(targetValue as MergeableArray) || [],
                             ...(sourceValue as MergeableArray),
                         ];
                 }
             } else if (sourceValue instanceof Date) {
-                if (!((current as MergeableObject)[key] instanceof Date)) {
+                if (!(targetValue instanceof Date)) {
                     (current as MergeableObject)[key] = sourceValue;
                 } else {
-                    const targetGetTime = ((current as MergeableObject)[key] as unknown as Date).getTime();
+                    const targetGetTime = (targetValue as unknown as Date).getTime();
                     const sourceGetTime = sourceValue.getTime();
 
                     switch (options.dateMergeStrategy) {
                         case "keepEarlier":
                             (current as MergeableObject)[key] = targetGetTime < sourceGetTime
-                                ? (current as MergeableObject)[key]
+                                ? targetValue
                                 : sourceValue;
                             break;
                         case "keepLater":
                             (current as MergeableObject)[key] = targetGetTime > sourceGetTime
-                                ? (current as MergeableObject)[key]
+                                ? targetValue
                                 : sourceValue;
                             break;
                         default:
@@ -298,7 +299,6 @@ function deepMergeCore<T>(
                     }
                 }
             } else if (isObject(sourceValue)) {
-                const targetValue = (current as MergeableObject)[key];
                 (current as MergeableObject)[key] = deepMergeCore(
                     isObject(targetValue) ? targetValue : {},
                     options,

@@ -275,3 +275,33 @@ test("customMergeFunctions skip falsy values and ignore a spoofed constructor ke
     assertEquals(merged.zero, 0);
     assertEquals(merged.d, { constructor: { name: "Date" } });
 });
+
+test("customMergeFunctions entries set to undefined are ignored", () => {
+    const date = new Date(0);
+    const merged = deepMerge.withOptions({ customMergeFunctions: { Date: undefined! } }, { d: date });
+    assertEquals(merged.d, date);
+});
+
+test("arrays, Sets and Maps under Object.prototype member names merge without crashing", () => {
+    const merged = deepMerge<Record<string, unknown>>(
+        JSON.parse('{"constructor":[1],"toString":[2]}'),
+        { constructor: [3], valueOf: new Set([1]), hasOwnProperty: new Map([["a", 1]]) },
+    );
+    assertEquals(merged.constructor as unknown, [1, 3]);
+    assertEquals(merged.toString as unknown, [2]);
+    assertEquals(merged.valueOf as unknown, new Set([1]));
+    assertEquals(merged.hasOwnProperty as unknown, new Map([["a", 1]]));
+    const unique = deepMerge.withOptions<Record<string, unknown>>({ arrayMergeStrategy: "unique" }, {
+        toString: [1, 1],
+    });
+    assertEquals(unique.toString as unknown, [1]);
+});
+
+test("customMergeFunctions receive undefined, not an inherited member, as the target", () => {
+    const targets: unknown[] = [];
+    deepMerge.withOptions(
+        { customMergeFunctions: { Array: (t, s) => (targets.push(t), s) } },
+        { constructor: [1] },
+    );
+    assertEquals(targets, [undefined]);
+});
