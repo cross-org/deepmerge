@@ -143,6 +143,18 @@ function isMergeableSource(item: unknown): item is object {
 const UNSAFE_KEY = "__proto__";
 
 /**
+ * Checks whether an object has an own property. Equivalent to `Object.hasOwn`, which is not
+ * available before ES2022 (e.g. Node.js < 16.9, Safari < 15.4).
+ *
+ * @param {object} obj - The object to check.
+ * @param {string} key - The property name.
+ * @returns {boolean} True if the property is an own property of the object.
+ */
+function hasOwn(obj: object, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/**
  * Performs a deep merge of objects, handling arrays, Maps, Sets, and primitives.
  * Supports multiple source objects.
  *
@@ -222,16 +234,19 @@ function deepMergeCore<T>(
             const constructorName: string | undefined = sourceValue
                 ? Object.getPrototypeOf(sourceValue)?.constructor?.name
                 : undefined;
-            const customMergeFunction = constructorName && options.customMergeFunctions &&
-                    Object.hasOwn(options.customMergeFunctions, constructorName)
+            // Functions may be own or inherited properties of customMergeFunctions, but built-in
+            // Object.prototype members (e.g. `toString`) are never treated as custom merge functions.
+            const customMergeFunction = constructorName && options.customMergeFunctions
                 ? options.customMergeFunctions[constructorName]
                 : undefined;
+            const isCustomMergeFunction = typeof customMergeFunction === "function" &&
+                customMergeFunction !== (Object.prototype as Record<string, unknown>)[constructorName!];
             // Only the result's own value is the merge target. Inherited members such as `constructor` or
             // `toString` are not, so keys with those names merge like any other key instead of crashing.
-            const targetValue = Object.hasOwn(current as object, key) ? (current as MergeableObject)[key] : undefined;
+            const targetValue = hasOwn(current as object, key) ? (current as MergeableObject)[key] : undefined;
 
-            if (typeof customMergeFunction === "function") {
-                (current as MergeableObject)[key] = customMergeFunction(targetValue, sourceValue);
+            if (isCustomMergeFunction) {
+                (current as MergeableObject)[key] = customMergeFunction!(targetValue, sourceValue);
             } else if (sourceValue instanceof Map) {
                 switch (options.mapMergeStrategy) {
                     case "replace":

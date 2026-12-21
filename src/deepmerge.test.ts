@@ -305,3 +305,23 @@ test("customMergeFunctions receive undefined, not an inherited member, as the ta
     );
     assertEquals(targets, [undefined]);
 });
+
+test("customMergeFunctions inherited from a prototype are used", () => {
+    const functions = Object.create({ Date: () => "custom" });
+    const merged = deepMerge.withOptions<Record<string, unknown>>(
+        { customMergeFunctions: functions },
+        { d: new Date(0) },
+    );
+    assertEquals(merged.d, "custom");
+});
+
+test("Object.prototype members are never used as custom merge functions", () => {
+    // A class whose name matches an Object.prototype member ("toString").
+    const Named = ({
+        toString: class {
+            v = 1;
+        },
+    }).toString;
+    const merged = deepMerge.withOptions<Record<string, unknown>>({ customMergeFunctions: {} }, { a: new Named() });
+    assertEquals(merged.a, { v: 1 });
+});
